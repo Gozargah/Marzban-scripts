@@ -1520,6 +1520,69 @@ edit_env_command() {
     fi
 }
 
+auto_restart_service() {
+    local cron_command="marzban restart"
+    local cron_comment="# marzban-auto-restart"
+    local temp_cron=$(mktemp)
+
+    echo "====================================="
+    echo "         Auto Restart Service        "
+    echo "====================================="
+    echo "1. Configure Auto Restart"
+    echo "2. Remove Auto Restart"
+    echo "3. Exit"
+    echo "====================================="
+    read -p "Enter your choice (1-3): " user_choice
+
+    case $user_choice in
+        1)
+            local hour=3
+            local minute=0
+
+            read -p "Enter the hour (0-23, default is 3): " input_hour
+            if [[ "$input_hour" =~ ^[0-9]+$ ]] && [ "$input_hour" -ge 0 ] && [ "$input_hour" -le 23 ]; then
+                hour=$input_hour
+            fi
+
+            read -p "Enter the minute (0-59, default is 0): " input_minute
+            if [[ "$input_minute" =~ ^[0-9]+$ ]] && [ "$input_minute" -ge 0 ] && [ "$input_minute" -le 59 ]; then
+                minute=$input_minute
+            fi
+
+            # Add the new cron job to crontab
+            crontab -l 2>/dev/null > "$temp_cron" || true
+            grep -v "$cron_comment" "$temp_cron" > "${temp_cron}.tmp" && mv "${temp_cron}.tmp" "$temp_cron"
+            echo "$minute $hour * * * /usr/bin/bash -c '$cron_command' $cron_comment" >> "$temp_cron"
+
+            if crontab "$temp_cron"; then
+                echo "Auto restart configured successfully at $hour:$minute."
+                systemctl restart cron
+            else
+                echo "Failed to configure auto restart. Please check manually."
+            fi
+            ;;
+        2)
+            # Remove all lines containing the cron command from crontab
+            crontab -l 2>/dev/null | grep -v "$cron_command" | crontab -
+
+            if [ $? -eq 0 ]; then
+                echo "Auto restart removed successfully."
+                systemctl restart cron
+            else
+                echo "Failed to remove auto restart. Please check manually."
+            fi
+            ;;
+        3)
+            echo "Exiting..."
+            ;;
+        *)
+            echo "Invalid choice. Exiting."
+            ;;
+    esac
+
+    rm -f "$temp_cron"
+}
+
 usage() {
     local script_name="${0##*/}"
     colorized_echo blue "=============================="
@@ -1545,6 +1608,7 @@ usage() {
     colorized_echo yellow "  core-update     $(tput sgr0)– Update/Change Xray core"
     colorized_echo yellow "  edit            $(tput sgr0)– Edit docker-compose.yml (via nano or vi editor)"
     colorized_echo yellow "  edit-env        $(tput sgr0)– Edit environment file (via nano or vi editor)"
+    colorized_echo yellow "  auto-restart    $(tput sgr0)– Configure auto restart service"
     colorized_echo yellow "  help            $(tput sgr0)– Show this help message"
     
     
@@ -1587,6 +1651,8 @@ case "$1" in
         shift; edit_command "$@";;
     edit-env)
         shift; edit_env_command "$@";;
+    auto-restart)
+        shift; auto_restart_service "$@";;
     help|*)
         usage;;
 esac
